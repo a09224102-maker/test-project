@@ -6,7 +6,7 @@ import pygame
 pygame.init()
 pygame.display.set_caption("Frontline: Machine War")
 TILE = 40
-COLS, ROWS = 25, 16
+COLS, ROWS = 30, 20
 MAP_W, MAP_H = COLS * TILE, ROWS * TILE
 PANEL_W = 300
 WIDTH, HEIGHT = MAP_W + PANEL_W, MAP_H
@@ -36,6 +36,7 @@ UNIT_TYPES = {
 }
 units, logs = [], []
 terrain = [[GRASS for _ in range(COLS)] for _ in range(ROWS)]
+bridge_hp = {}
 turn, supplies, selected, mode, game_over, weather = 1, 95, None, "Move", False, "Clear"
 buttons = []
 def log(message):
@@ -52,23 +53,24 @@ def at(x,y):
     return next((u for u in units if u["hp"]>0 and u["x"]==x and u["y"]==y),None)
 def init():
     global turn,supplies,selected,mode,game_over,weather
-    units.clear(); logs.clear(); turn=1; supplies=95; selected=None; mode="Move"; game_over=False; weather="Clear"
+    units.clear(); logs.clear(); bridge_hp.clear(); turn=1; supplies=95; selected=None; mode="Move"; game_over=False; weather="Clear"
     for y in range(ROWS):
         for x in range(COLS):
             t=GRASS
             if (x*17+y*29)%31==0: t=FOREST
             if (x*11+y*7)%47==0: t=MUD
-            if x==12: t=WATER
-            if x==12 and y in (3,12): t=BRIDGE
-            if y==7 and 3<x<22: t=ROAD
-            if 1<x<5 and 5<y<10: t=TOWN
+            if x==15: t=WATER
+            if x==15 and y in (4,15): t=BRIDGE
+            if y==10 and 3<x<27: t=ROAD
+            if 1<x<6 and 7<y<13: t=TOWN
+            if t==BRIDGE: bridge_hp[(x,y)]=100
             terrain[y][x]=t
     for kind,x,y in [("Tank",2,4),("Tank",3,10),("Carrier",4,6),("Anti-air",2,8),("Artillery",2,13),("Jammer",5,9),("Scout",6,4),("Drone",5,2)]:
         make_unit(kind,"human",x,y)
-    for kind,x,y in [("Robot tank",21,4),("Robot tank",21,11),("Quadruped",18,3),("Quadruped",18,9),("Strike drone",23,6),("Strike drone",23,9),("Relay drone",20,7),("Rocket launcher",22,14),("Recovery bot",19,13)]:
+    for kind,x,y in [("Robot tank",26,4),("Robot tank",26,14),("Quadruped",24,3),("Quadruped",24,9),("Strike drone",28,6),("Strike drone",28,12),("Relay drone",25,8),("Rocket launcher",27,17),("Recovery bot",24,17)]:
         make_unit(kind,"ai",x,y)
     log("Contact! Autonomous mechanized forces are advancing from the east.")
-    log("Hold the river line. The AI adapts its target priorities each turn.")
+    log("Hold the river line. Bridges can be demolished; drones fly above the ground.")
 def walkable(x,y):
     return 0<=x<COLS and 0<=y<ROWS and terrain[y][x]!=WATER
 def pathfind(start, goal, mover):
@@ -137,6 +139,17 @@ def best_attack_target(ai):
     targets=[u for u in units if u["hp"]>0 and u["side"]=="human" and visible_enemy(u) and distance(ai,u)<=d["rng"]]
     if not targets: return None
     return max(targets,key=lambda t: threat_value(t)+(1-t["hp"]/t["max_hp"])*0.4)
+def damage_bridge(x,y,attacker):
+    hp=bridge_hp.get((x,y),0)
+    if hp<=0: return
+    power=max(12,UNIT_TYPES[attacker["kind"]]["attack"])
+    hp=max(0,hp-power)
+    bridge_hp[(x,y)]=hp
+    attacker["acted"]=True
+    log(f"Bridge takes {power} damage ({hp}/100 durability).")
+    if hp==0:
+        terrain[y][x]=WATER
+        log("BRIDGE DESTROYED! The river crossing has collapsed.")
 def attack(attacker,target):
     d=UNIT_TYPES[attacker["kind"]]
     damage=max(1,round(d["attack"]*(1-terrain_defense(target))))
