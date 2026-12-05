@@ -35,6 +35,7 @@ UNIT_TYPES = {
  "Recovery bot": dict(hp=68, attack=14, rng=1, move=2, cost=0, symbol="W", role="support"),
 }
 units, logs = [], []
+projectiles = []
 terrain = [[GRASS for _ in range(COLS)] for _ in range(ROWS)]
 bridge_hp = {}
 turn, supplies, selected, mode, game_over, weather = 1, 95, None, "Move", False, "Clear"
@@ -55,7 +56,7 @@ def at(x,y):
 def init():
     global turn,supplies,selected,mode,game_over,weather,sandbox
     sandbox = False
-    units.clear(); logs.clear(); bridge_hp.clear(); turn=1; supplies=95; selected=None; mode="Move"; game_over=False; weather="Clear"
+    units.clear(); logs.clear(); projectiles.clear(); bridge_hp.clear(); turn=1; supplies=95; selected=None; mode="Move"; game_over=False; weather="Clear"
     for y in range(ROWS):
         for x in range(COLS):
             t=GRASS
@@ -163,6 +164,10 @@ def attack(attacker,target):
     target["hp"]=max(0,target["hp"]-damage)
     actual=old_hp-target["hp"]
     attacker["acted"]=not sandbox
+    sx=attacker["x"]*TILE+20; sy=attacker["y"]*TILE+20
+    tx=target["x"]*TILE+20; ty=target["y"]*TILE+20
+    shot_color=(93,235,245) if attacker["side"]=="ai" else (244,197,105)
+    projectiles.append({"start":(sx,sy),"end":(tx,ty),"born":pygame.time.get_ticks(),"color":shot_color})
     log(f'{attacker["kind"]} deals {actual} damage to {target["kind"]} ({target["hp"]}/{target["max_hp"]} HP left).')
     if target["hp"]==0: log(f'{target["kind"]} destroyed.')
 def ai_turn():
@@ -327,6 +332,16 @@ def draw():
         if u is selected:
             pygame.draw.circle(screen,(247,218,126),(cx,cy),23,2)
             pygame.draw.circle(screen,(247,218,126),(cx,cy),26,1)
+    now=pygame.time.get_ticks()
+    projectiles[:] = [p for p in projectiles if now-p["born"]<420]
+    for p in projectiles:
+        age=now-p["born"]
+        progress=min(1,age/260)
+        sx,sy=p["start"]; ex,ey=p["end"]
+        px=sx+(ex-sx)*progress; py=sy+(ey-sy)*progress
+        pygame.draw.line(screen,p["color"],(sx,sy),(px,py),3)
+        pygame.draw.circle(screen,(255,239,177),(round(px),round(py)),3)
+        if age>260: pygame.draw.circle(screen,(255,190,94),(ex,ey),max(2,8-(age-260)//25),1)
     panel=pygame.Rect(MAP_W,0,PANEL_W,HEIGHT); pygame.draw.rect(screen,(27,40,50),panel)
     draw_text("FRONTLINE: MACHINE WAR",MAP_W+16,16,(159,196,216),BIG)
     draw_text(f"TURN {turn}     SUPPLIES {supplies}",MAP_W+16,52)
