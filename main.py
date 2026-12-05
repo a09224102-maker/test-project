@@ -246,40 +246,79 @@ def draw():
     now=pygame.time.get_ticks()
     for u in units:
         if u["hp"]<=0 or (u["side"]=="ai" and not visible_enemy(u)): continue
-        base_x=u["x"]*TILE+20; base_y=u["y"]*TILE+20
-        color=(69,163,224) if u["side"]=="human" else (211,83,75)
-        is_drone=u["kind"] in ("Drone","Strike drone","Relay drone")
-        lift=round(math.sin(now/230+u["x"])*5) if is_drone else 0
-        x,y=base_x,base_y-lift
-        if is_drone:
-            pygame.draw.ellipse(screen,(25,35,35),(base_x-15,base_y+9,30,8))
-            pygame.draw.line(screen,(30,38,43),(x-13,y-9),(x+13,y+9),3)
-            pygame.draw.line(screen,(30,38,43),(x-13,y+9),(x+13,y-9),3)
-            pygame.draw.ellipse(screen,(43,52,59),(x-10,y-6,20,12))
-            pygame.draw.ellipse(screen,color,(x-7,y-4,14,8))
-            for dx,dy in ((-14,-10),(14,-10),(-14,10),(14,10)):
-                pygame.draw.circle(screen,(185,205,211),(x+dx,y+dy),4,1)
-            pygame.draw.circle(screen,(235,205,103),(x,y),3)
+        cx=u["x"]*TILE+20; cy=u["y"]*TILE+20
+        faction=(77,139,91) if u["side"]=="human" else (157,91,76)
+        # Aim the hull toward the nearest visible opponent, giving the vehicles a battlefield-facing orientation.
+        foes=[v for v in units if v["hp"]>0 and v["side"]!=u["side"] and (u["side"]=="human" or visible_enemy(v))]
+        enemy=min(foes,key=lambda v:distance(u,v)) if foes else None
+        angle=math.atan2(enemy["y"]-u["y"],enemy["x"]-u["x"]) if enemy else 0
+        drone=u["kind"] in ("Drone","Strike drone","Relay drone")
+        bob=math.sin(now/190+u["x"]*.7)*4 if drone else 0
+        pygame.draw.ellipse(screen,(17,24,22),(cx-17,cy+8,34,10))
+        if drone:
+            # Four-rotor aircraft with a visible spinning rotor blur and altitude shadow.
+            dy=round(bob); px,py=cx,cy-7+dy
+            for dx,ddy in ((-13,-10),(13,-10),(-13,10),(13,10)):
+                pygame.draw.line(screen,(35,43,44),(px,py),(px+dx,py+ddy),3)
+                pygame.draw.circle(screen,(188,201,194),(px+dx,py+ddy),5,2)
+                rotor=pygame.Surface((14,4),pygame.SRCALPHA)
+                pygame.draw.ellipse(rotor,(205,218,209,125),(0,0,14,4))
+                rotor=pygame.transform.rotate(rotor,(now/3+dx*ddy)%180)
+                screen.blit(rotor,rotor.get_rect(center=(px+dx,py+ddy)))
+            pygame.draw.ellipse(screen,(29,39,39),(px-9,py-6,18,13))
+            pygame.draw.ellipse(screen,faction,(px-6,py-4,12,9))
+            pygame.draw.circle(screen,(224,194,107),(px+2,py-1),2)
+            if u["kind"]=="Strike drone":
+                pygame.draw.line(screen,(53,58,53),(px,py+5),(px,py+13),3)
+                pygame.draw.polygon(screen,(184,174,142),[(px-4,py+12),(px+4,py+12),(px,py+19)])
+            elif u["kind"]=="Relay drone":
+                pygame.draw.line(screen,(198,204,187),(px,py-7),(px,py-14),1)
+                pygame.draw.circle(screen,(220,194,105),(px,py-15),2)
         else:
-            pygame.draw.rect(screen,(27,31,31),(x-17,y-10,34,20),border_radius=5)
-            for wx in (-11,-4,4,11):
-                pygame.draw.circle(screen,(91,99,96),(x+wx,y-9),3)
-                pygame.draw.circle(screen,(91,99,96),(x+wx,y+9),3)
-            pygame.draw.rect(screen,color,(x-14,y-8,28,16),border_radius=4)
-            pygame.draw.rect(screen,(177,187,174),(x-7,y-6,13,12),border_radius=3)
-            pygame.draw.line(screen,(39,47,48),(x+1,y),(x+17,y-2),4)
-            if u["kind"] in ("Artillery","Rocket launcher"):
-                pygame.draw.rect(screen,(49,58,57),(x-8,y-5,17,10),border_radius=2)
-                pygame.draw.line(screen,(32,39,39),(x+3,y-2),(x+19,y-8),4)
-                if u["kind"]=="Rocket launcher":
-                    pygame.draw.line(screen,(190,180,148),(x-5,y-7),(x+12,y-12),2)
-                    pygame.draw.line(screen,(190,180,148),(x-5,y+7),(x+12,y+12),2)
+            # Build a detailed top-down armored silhouette, then rotate it toward its current target.
+            sprite=pygame.Surface((54,46),pygame.SRCALPHA)
+            dark=(28,34,31); metal=(92,103,88) if u["side"]=="human" else (100,91,83)
+            light=(137,147,124) if u["side"]=="human" else (151,116,101)
+            pygame.draw.rect(sprite,dark,(5,5,44,36),border_radius=8)
+            for tx in (11,20,29,38):
+                pygame.draw.circle(sprite,(112,119,103),(tx,8),3)
+                pygame.draw.circle(sprite,(112,119,103),(tx,38),3)
+            pygame.draw.rect(sprite,metal,(10,8,34,30),border_radius=7)
+            pygame.draw.rect(sprite,light,(15,12,24,22),border_radius=5)
+            pygame.draw.line(sprite,(45,53,46),(27,22),(51,22),5)
+            pygame.draw.circle(sprite,(49,57,48),(27,22),8)
+            pygame.draw.circle(sprite,(164,167,143),(27,22),5)
+            if u["kind"]=="Carrier":
+                pygame.draw.rect(sprite,(55,66,57),(13,11,28,24),border_radius=5)
+                for wy in (15,21,27,33):
+                    pygame.draw.line(sprite,(145,153,128),(17,wy),(37,wy),1)
+            elif u["kind"]=="Anti-air":
+                pygame.draw.circle(sprite,(55,62,53),(27,22),9)
+                for off in (-5,5):
+                    pygame.draw.line(sprite,(193,187,153),(27+off,18),(50,12+off),3)
+            elif u["kind"] in ("Artillery","Rocket launcher"):
+                pygame.draw.rect(sprite,(53,61,52),(14,12,26,20),border_radius=4)
+                if u["kind"]=="Artillery":
+                    pygame.draw.line(sprite,(36,42,38),(27,22),(53,22),5)
+                else:
+                    for off in (-6,0,6):
+                        pygame.draw.line(sprite,(191,176,140),(17,22+off),(48,22+off),3)
             elif u["kind"] in ("Quadruped","Recovery bot"):
-                for lx,ly in ((-9,-8),(-9,8),(9,-8),(9,8)):
-                    pygame.draw.line(screen,(35,42,43),(x+lx,y+ly),(x+lx+(4 if lx>0 else -4),y+ly+5),3)
-        pygame.draw.rect(screen,(15,20,24),(base_x-15,base_y+13,30,4))
-        pygame.draw.rect(screen,(111,214,135) if u["hp"]>u["max_hp"]*.5 else (235,183,84),(base_x-15,base_y+13,round(30*max(0,u["hp"]/u["max_hp"])),4))
-        if u is selected: pygame.draw.circle(screen,(255,224,100),(base_x,base_y),22,2)
+                sprite=pygame.Surface((54,46),pygame.SRCALPHA)
+                for lx,ly in ((15,13),(39,13),(15,33),(39,33)):
+                    pygame.draw.line(sprite,(49,57,51),(lx,ly),(lx+(-5 if lx<27 else 5),ly+(-5 if ly<23 else 5)),4)
+                    pygame.draw.circle(sprite,(147,151,130),(lx,ly),3)
+                pygame.draw.ellipse(sprite,metal,(17,13,20,20))
+                pygame.draw.ellipse(sprite,light,(21,16,12,14))
+                pygame.draw.circle(sprite,(215,185,105),(27,21),2)
+            rotated=pygame.transform.rotate(sprite,-math.degrees(angle))
+            screen.blit(rotated,rotated.get_rect(center=(cx,cy)))
+        # Unit affiliation stripe and health bar remain readable at the current zoom.
+        pygame.draw.rect(screen,(18,23,22),(cx-15,cy+14,30,4))
+        pygame.draw.rect(screen,(113,207,130) if u["hp"]>u["max_hp"]*.5 else (225,167,77),(cx-15,cy+14,round(30*max(0,u["hp"]/u["max_hp"])),4))
+        if u is selected:
+            pygame.draw.circle(screen,(247,218,126),(cx,cy),23,2)
+            pygame.draw.circle(screen,(247,218,126),(cx,cy),26,1)
     panel=pygame.Rect(MAP_W,0,PANEL_W,HEIGHT); pygame.draw.rect(screen,(27,40,50),panel)
     draw_text("FRONTLINE: MACHINE WAR",MAP_W+16,16,(159,196,216),BIG)
     draw_text(f"TURN {turn}     SUPPLIES {supplies}",MAP_W+16,52)
