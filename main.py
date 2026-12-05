@@ -61,7 +61,7 @@ def init():
             if (x*11+y*7)%47==0: t=MUD
             if x==15: t=WATER
             if x==15 and y in (4,15): t=BRIDGE
-            if y==10 and 3<x<27: t=ROAD
+            if y==10 and 3<x<27 and x!=15: t=ROAD
             if 1<x<6 and 7<y<13: t=TOWN
             if t==BRIDGE: bridge_hp[(x,y)]=100
             terrain[y][x]=t
@@ -71,8 +71,10 @@ def init():
         make_unit(kind,"ai",x,y)
     log("Contact! Autonomous mechanized forces are advancing from the east.")
     log("Hold the river line. Bridges can be demolished; drones fly above the ground.")
-def walkable(x,y):
-    return 0<=x<COLS and 0<=y<ROWS and terrain[y][x]!=WATER
+def walkable(x,y,mover=None):
+    if not (0<=x<COLS and 0<=y<ROWS): return False
+    flying=mover is not None and mover["kind"] in ("Drone","Strike drone","Relay drone")
+    return flying or terrain[y][x]!=WATER
 def pathfind(start, goal, mover):
     start=(start["x"],start["y"]); goal=(goal[0],goal[1])
     frontier=[(0,start)]; came={start:None}; cost={start:0}
@@ -81,7 +83,7 @@ def pathfind(start, goal, mover):
         if cur==goal: break
         for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
             nxt=(cur[0]+dx,cur[1]+dy)
-            if not walkable(*nxt): continue
+            if not walkable(nxt[0],nxt[1],mover): continue
             other=at(*nxt)
             if other and other is not mover: continue
             step=2 if terrain[nxt[1]][nxt[0]]==MUD else 1
@@ -102,7 +104,7 @@ def pathfind_toward_enemy(mover,target):
     for y in range(max(0,target["y"]-attack_range),min(ROWS,target["y"]+attack_range+1)):
         for x in range(max(0,target["x"]-attack_range),min(COLS,target["x"]+attack_range+1)):
             if abs(x-target["x"])+abs(y-target["y"])>attack_range: continue
-            if not walkable(x,y): continue
+            if not walkable(x,y,mover): continue
             occupant=at(x,y)
             if occupant and occupant is not mover: continue
             route=pathfind(mover,(x,y),mover)
@@ -188,7 +190,7 @@ def ai_turn():
                 neighbors=[]
                 for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
                     x,y=target["x"]+dx,target["y"]+dy
-                    if walkable(x,y) and not at(x,y):
+                    if walkable(x,y,ai) and not at(x,y):
                         route2=pathfind(ai,(x,y),ai)
                         if route2: neighbors.append(route2)
                 if neighbors:
