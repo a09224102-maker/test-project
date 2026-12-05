@@ -93,6 +93,20 @@ def pathfind(start, goal, mover):
     while cur!=start:
         route.append(cur); cur=came[cur]
     return list(reversed(route))
+def pathfind_toward_enemy(mover,target):
+    """Find the shortest route to a free tile from which mover can attack target."""
+    attack_range=max(1,UNIT_TYPES[mover["kind"]]["rng"])
+    candidates=[]
+    for y in range(max(0,target["y"]-attack_range),min(ROWS,target["y"]+attack_range+1)):
+        for x in range(max(0,target["x"]-attack_range),min(COLS,target["x"]+attack_range+1)):
+            if abs(x-target["x"])+abs(y-target["y"])>attack_range: continue
+            if not walkable(x,y): continue
+            occupant=at(x,y)
+            if occupant and occupant is not mover: continue
+            route=pathfind(mover,(x,y),mover)
+            if route: candidates.append(route)
+    if not candidates: return []
+    return min(candidates,key=len)
 def terrain_defense(u):
     t=terrain[u["y"]][u["x"]]
     return 0.18 if t==FOREST else 0.10 if t==TOWN else 0.05 if t==MUD else 0
@@ -126,32 +140,49 @@ def best_attack_target(ai):
 def attack(attacker,target):
     d=UNIT_TYPES[attacker["kind"]]
     damage=max(1,round(d["attack"]*(1-terrain_defense(target))))
-    target["hp"]-=damage
+    old_hp=target["hp"]
+    target["hp"]=max(0,target["hp"]-damage)
+    actual=old_hp-target["hp"]
     attacker["acted"]=True
-    log(f'{attacker["kind"]} hits {target["kind"]} for {damage}.')
-    if target["hp"]<=0: log(f'{target["kind"]} destroyed.')
+    log(f'{attacker["kind"]} deals {actual} damage to {target["kind"]} ({target["hp"]}/{target["max_hp"]} HP left).')
+    if target["hp"]==0: log(f'{target["kind"]} destroyed.')
 def ai_turn():
     global game_over
     ai_units=[u for u in units if u["hp"]>0 and u["side"]=="ai"]
-    # High-impact units act first; this allows the force to focus fire intelligently.
+    # High-impact units act first so the force can coordinate focus fire.
     ai_units.sort(key=lambda u: UNIT_TYPES[u["kind"]]["attack"],reverse=True)
     for ai in ai_units:
         if not any(u["hp"]>0 and u["side"]=="human" for u in units): break
         d=UNIT_TYPES[ai["kind"]]
         target=best_attack_target(ai)
         if target:
-            attack(ai,target); continue
+            attack(ai,target)
+            continue
         target=choose_target(ai)
-        if not target: continue
+        if not target:
+            remaining=[u for u in units if u["hp"]>0 and u["side"]=="human"]
+            if not remaining: break
+            target=min(remaining,key=lambda u:distance(ai,u))
         if d["move"]>0:
-            route=pathfind(ai,(target["x"],target["y"]),ai)
+            route=pathfind_toward_enemy(ai,target)
             if route:
-                # Pick a reachable tile that improves firing position and avoids needless exposure.
-                options=route[:d["move"]]
-                if options:
-                    x,y=options[-1]
+                steps=min(d["move"],len(route))
+                x,y=route[steps-1]
+                ai["x"],ai["y"]=x,y
+                log(f'{ai["kind"]} advances toward {target["kind"]}.')
+            else:
+                # If the ideal firing ring is blocked, approach a free adjacent tile.
+                neighbors=[]
+                for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
+                    x,y=target["x"]+dx,target["y"]+dy
+                    if walkable(x,y) and not at(x,y):
+                        route2=pathfind(ai,(x,y),ai)
+                        if route2: neighbors.append(route2)
+                if neighbors:
+                    route2=min(neighbors,key=len)
+                    x,y=route2[min(d["move"],len(route2))-1]
                     ai["x"],ai["y"]=x,y
-            # Re-evaluate after movement: a different target may now be in range.
+                    log(f'{ai["kind"]} maneuvers toward the human line.')
             target=best_attack_target(ai)
             if target: attack(ai,target)
     check_end()
@@ -290,6 +321,8 @@ def main():
                 elif hit and hit["side"]=="ai":
                     if selected and distance(selected,hit)<=UNIT_TYPES[selected["kind"]]["rng"] and not selected["acted"]:
                         attack(selected,hit); check_end()
+                    elif selected:
+                        log("Enemy is out of range, or this unit has already acted.")
                 else: human_move(x,y)
         draw(); pygame.display.flip(); clock.tick(60)
     pygame.quit()
