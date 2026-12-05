@@ -38,6 +38,7 @@ units, logs = [], []
 terrain = [[GRASS for _ in range(COLS)] for _ in range(ROWS)]
 bridge_hp = {}
 turn, supplies, selected, mode, game_over, weather = 1, 95, None, "Move", False, "Clear"
+sandbox = False
 buttons = []
 def log(message):
     logs.insert(0, f"T{turn}: {message}")
@@ -52,7 +53,8 @@ def make_unit(kind, side, x, y):
 def at(x,y):
     return next((u for u in units if u["hp"]>0 and u["x"]==x and u["y"]==y),None)
 def init():
-    global turn,supplies,selected,mode,game_over,weather
+    global turn,supplies,selected,mode,game_over,weather,sandbox
+    sandbox = False
     units.clear(); logs.clear(); bridge_hp.clear(); turn=1; supplies=95; selected=None; mode="Move"; game_over=False; weather="Clear"
     for y in range(ROWS):
         for x in range(COLS):
@@ -115,6 +117,8 @@ def terrain_defense(u):
     t=terrain[u["y"]][u["x"]]
     return 0.18 if t==FOREST else 0.10 if t==TOWN else 0.05 if t==MUD else 0
 def visible_enemy(u):
+    # Fog of war is disabled: every unit is always visible.
+    return True
     if u["side"]!="ai": return True
     viewers=[v for v in units if v["hp"]>0 and v["side"]=="human"]
     return any(distance(v,u)<= (8 if v["kind"]=="Scout" else 7 if v["kind"]=="Drone" else 5) for v in viewers)
@@ -147,7 +151,7 @@ def damage_bridge(x,y,attacker):
     power=max(12,UNIT_TYPES[attacker["kind"]]["attack"])
     hp=max(0,hp-power)
     bridge_hp[(x,y)]=hp
-    attacker["acted"]=True
+    attacker["acted"]=not sandbox
     log(f"Bridge takes {power} damage ({hp}/100 durability).")
     if hp==0:
         terrain[y][x]=WATER
@@ -158,11 +162,14 @@ def attack(attacker,target):
     old_hp=target["hp"]
     target["hp"]=max(0,target["hp"]-damage)
     actual=old_hp-target["hp"]
-    attacker["acted"]=True
+    attacker["acted"]=not sandbox
     log(f'{attacker["kind"]} deals {actual} damage to {target["kind"]} ({target["hp"]}/{target["max_hp"]} HP left).')
     if target["hp"]==0: log(f'{target["kind"]} destroyed.')
 def ai_turn():
     global game_over
+    if sandbox:
+        log("Sandbox is active: AI turn skipped.")
+        return
     ai_units=[u for u in units if u["hp"]>0 and u["side"]=="ai"]
     # High-impact units act first so the force can coordinate focus fire.
     ai_units.sort(key=lambda u: UNIT_TYPES[u["kind"]]["attack"],reverse=True)
@@ -221,6 +228,7 @@ def draw_text(text,x,y,color=(235,243,247),font=FONT):
     screen.blit(font.render(str(text),True,color),(x,y))
 def draw():
     screen.fill((16,24,32))
+    # Subtle tactical-map frame.\n    pygame.draw.rect(screen,(20,29,35),(0,0,MAP_W,MAP_H),2)
     for y in range(ROWS):
         for x in range(COLS):
             t=terrain[y][x]; rect=pygame.Rect(x*TILE,y*TILE,TILE,TILE)
@@ -241,8 +249,6 @@ def draw():
             elif t==TOWN:
                 pygame.draw.rect(screen,(83,91,88),rect.inflate(-12,-12))
             pygame.draw.rect(screen,(255,255,255,18),rect,1)
-            if not any(v["side"]=="human" and v["hp"]>0 and distance(v,{"x":x,"y":y}) <= (8 if v["kind"]=="Scout" else 7 if v["kind"]=="Drone" else 5) for v in units):
-                shade=pygame.Surface((TILE,TILE),pygame.SRCALPHA); shade.fill((4,9,15,155)); screen.blit(shade,rect.topleft)
     now=pygame.time.get_ticks()
     for u in units:
         if u["hp"]<=0 or (u["side"]=="ai" and not visible_enemy(u)): continue
@@ -335,7 +341,7 @@ def draw():
         draw_text(f"Move: {d['move']}  {'Spent' if selected['acted'] else 'Ready'}",MAP_W+16,266)
     else: draw_text("Select a blue unit.",MAP_W+16,194,(175,190,200),SMALL)
     draw_text("ORDERS",MAP_W+16,302,(159,196,216))
-    labels=[("Move","1"),("Attack","2"),("End turn","3"),("New battle","4")]
+    labels=[("Move","1"),("Attack","2"),("End turn","3"),("New battle","4"),("Sandbox: ON" if sandbox else "Sandbox: OFF","5")]
     buttons.clear()
     for i,(label,key) in enumerate(labels):
         rect=pygame.Rect(MAP_W+16+(i%2)*132,330+(i//2)*42,120,32)
@@ -343,29 +349,29 @@ def draw():
         pygame.draw.rect(screen,(103,134,151),rect,1,border_radius=5)
         draw_text(f"{label} [{key}]",rect.x+8,rect.y+7,(244,247,249),SMALL)
         buttons.append((rect,label))
-    draw_text("REINFORCEMENTS",MAP_W+16,426,(159,196,216))
+    draw_text("REINFORCEMENTS",MAP_W+16,462,(159,196,216))
     names=list(UNIT_TYPES)[:7]
     for i,name in enumerate(names):
-        d=UNIT_TYPES[name]; rect=pygame.Rect(MAP_W+16+(i%2)*132,452+(i//2)*34,120,27)
+        d=UNIT_TYPES[name]; rect=pygame.Rect(MAP_W+16+(i%2)*132,488+(i//2)*34,120,27)
         affordable=supplies>=d["cost"]
         pygame.draw.rect(screen,(47,67,79) if affordable else (38,47,54),rect,border_radius=4)
         draw_text(f"{name} {d['cost']}",rect.x+5,rect.y+6,(230,237,240) if affordable else (116,127,133),SMALL)
         buttons.append((rect,"buy:"+name))
-    draw_text("BATTLE LOG",MAP_W+16,584,(159,196,216))
-    for i,line in enumerate(logs[:5]): draw_text(line[:34],MAP_W+16,610+i*18,(191,204,211),SMALL)
+    draw_text("BATTLE LOG",MAP_W+16,624,(159,196,216))
+    for i,line in enumerate(logs[:5]): draw_text(line[:34],MAP_W+16,650+i*18,(191,204,211),SMALL)
     if game_over:
         shade=pygame.Surface((MAP_W,MAP_H),pygame.SRCALPHA); shade.fill((0,0,0,130)); screen.blit(shade,(0,0))
         result="HUMAN VICTORY" if any(u["hp"]>0 and u["side"]=="human" for u in units) else "AI VICTORY"
         msg=BIG.render(result,True,(255,235,170)); screen.blit(msg,msg.get_rect(center=(MAP_W//2,MAP_H//2)))
 def human_move(x,y):
     global selected
-    if not selected or selected["acted"]: return
+    if not selected or (selected["acted"] and not sandbox): return
     if at(x,y): return
     route=pathfind(selected,(x,y),selected)
     d=UNIT_TYPES[selected["kind"]]
     if not route: log("No clear route."); return
     if len(route)>d["move"]: log("That destination is too far away."); return
-    selected["x"],selected["y"]=x,y; selected["acted"]=True
+    selected["x"],selected["y"]=x,y; selected["acted"]=not sandbox
     log(f'{selected["kind"]} moved into position.')
 def recruit(kind):
     global supplies
@@ -375,7 +381,7 @@ def recruit(kind):
     if not spot: log("Deployment zone is blocked."); return
     supplies-=d["cost"]; make_unit(kind,"human",*spot); log(f"{kind} deployed.")
 def main():
-    global selected,mode
+    global selected,mode,sandbox
     init(); running=True
     while running:
         for event in pygame.event.get():
@@ -386,6 +392,9 @@ def main():
                 elif event.key==pygame.K_2: mode="Attack"
                 elif event.key==pygame.K_3: end_turn()
                 elif event.key==pygame.K_4: init()
+                elif event.key==pygame.K_5:
+                    sandbox=not sandbox
+                    log("Sandbox mode enabled." if sandbox else "Sandbox mode disabled.")
             elif event.type==pygame.MOUSEBUTTONDOWN and event.button==1:
                 mx,my=event.pos
                 if mx>=MAP_W:
@@ -394,19 +403,22 @@ def main():
                             if action in ("Move","Attack"): mode=action
                             elif action=="End turn": end_turn()
                             elif action=="New battle": init()
+                            elif action.startswith("Sandbox:"):
+                                sandbox=not sandbox
+                                log("Sandbox mode enabled." if sandbox else "Sandbox mode disabled.")
                             elif action.startswith("buy:"): recruit(action.split(":",1)[1])
                     continue
                 x,y=mx//TILE,my//TILE
                 hit=at(x,y)
                 if mode=="Attack":
-                    if selected and hit and hit["side"]=="ai" and visible_enemy(hit) and distance(selected,hit)<=UNIT_TYPES[selected["kind"]]["rng"] and not selected["acted"]:
+                    if selected and hit and hit["side"]!=selected["side"] and visible_enemy(hit) and distance(selected,hit)<=UNIT_TYPES[selected["kind"]]["rng"] and (sandbox or not selected["acted"]):
                         attack(selected,hit); check_end()
-                    elif selected and terrain[y][x]==BRIDGE and distance(selected,{"x":x,"y":y})<=UNIT_TYPES[selected["kind"]]["rng"] and not selected["acted"] and UNIT_TYPES[selected["kind"]]["attack"]>0:
+                    elif selected and terrain[y][x]==BRIDGE and distance(selected,{"x":x,"y":y})<=UNIT_TYPES[selected["kind"]]["rng"] and (sandbox or not selected["acted"]) and UNIT_TYPES[selected["kind"]]["attack"]>0:
                         damage_bridge(x,y,selected)
                     else: log("No valid enemy or bridge in range.")
-                elif hit and hit["side"]=="human": selected=hit
+                elif hit and (hit["side"]=="human" or sandbox): selected=hit
                 elif hit and hit["side"]=="ai":
-                    if selected and distance(selected,hit)<=UNIT_TYPES[selected["kind"]]["rng"] and not selected["acted"]:
+                    if selected and distance(selected,hit)<=UNIT_TYPES[selected["kind"]]["rng"] and (sandbox or not selected["acted"]):
                         attack(selected,hit); check_end()
                     elif selected:
                         log("Enemy is out of range, or this unit has already acted.")
