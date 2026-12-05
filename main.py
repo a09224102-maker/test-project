@@ -229,24 +229,55 @@ def draw():
             elif t==ROAD:
                 pygame.draw.line(screen,(180,166,139),(x*TILE,y*TILE+20),(x*TILE+40,y*TILE+20),2)
             elif t==BRIDGE:
-                pygame.draw.rect(screen,(196,168,120),rect.inflate(-5,-6))
-                for k in range(4): pygame.draw.line(screen,(87,73,56),(x*TILE+8+k*8,y*TILE+5),(x*TILE+8+k*8,y*TILE+35),2)
+                hp=bridge_hp.get((x,y),100)
+                pygame.draw.rect(screen,(104,78,54),rect.inflate(-4,-5))
+                for k in range(4):
+                    pygame.draw.line(screen,(198,166,119),(x*TILE+5,y*TILE+5+k*8),(x*TILE+35,y*TILE+5+k*8),3)
+                pygame.draw.line(screen,(67,52,42),(x*TILE+5,y*TILE+5),(x*TILE+35,y*TILE+35),2)
+                pygame.draw.rect(screen,(25,25,25),(x*TILE+5,y*TILE+34,30,3))
+                pygame.draw.rect(screen,(227,181,85),(x*TILE+5,y*TILE+34,round(30*hp/100),3))
             elif t==TOWN:
                 pygame.draw.rect(screen,(83,91,88),rect.inflate(-12,-12))
             pygame.draw.rect(screen,(255,255,255,18),rect,1)
             if not any(v["side"]=="human" and v["hp"]>0 and distance(v,{"x":x,"y":y}) <= (8 if v["kind"]=="Scout" else 7 if v["kind"]=="Drone" else 5) for v in units):
                 shade=pygame.Surface((TILE,TILE),pygame.SRCALPHA); shade.fill((4,9,15,155)); screen.blit(shade,rect.topleft)
+    now=pygame.time.get_ticks()
     for u in units:
         if u["hp"]<=0 or (u["side"]=="ai" and not visible_enemy(u)): continue
-        x=u["x"]*TILE+20; y=u["y"]*TILE+20
+        base_x=u["x"]*TILE+20; base_y=u["y"]*TILE+20
         color=(69,163,224) if u["side"]=="human" else (211,83,75)
-        pygame.draw.rect(screen,(24,34,42),(x-15,y-11,30,22),border_radius=5)
-        pygame.draw.rect(screen,color,(x-12,y-9,24,18),border_radius=4)
-        label=SMALL.render(UNIT_TYPES[u["kind"]]["symbol"],True,(255,255,255))
-        screen.blit(label,label.get_rect(center=(x,y)))
-        pygame.draw.rect(screen,(15,20,24),(x-15,y+13,30,4))
-        pygame.draw.rect(screen,(111,214,135) if u["hp"]>u["max_hp"]*.5 else (235,183,84),(x-15,y+13,round(30*max(0,u["hp"]/u["max_hp"])),4))
-        if u is selected: pygame.draw.circle(screen,(255,224,100),(x,y),21,2)
+        is_drone=u["kind"] in ("Drone","Strike drone","Relay drone")
+        lift=round(math.sin(now/230+u["x"])*5) if is_drone else 0
+        x,y=base_x,base_y-lift
+        if is_drone:
+            pygame.draw.ellipse(screen,(25,35,35),(base_x-15,base_y+9,30,8))
+            pygame.draw.line(screen,(30,38,43),(x-13,y-9),(x+13,y+9),3)
+            pygame.draw.line(screen,(30,38,43),(x-13,y+9),(x+13,y-9),3)
+            pygame.draw.ellipse(screen,(43,52,59),(x-10,y-6,20,12))
+            pygame.draw.ellipse(screen,color,(x-7,y-4,14,8))
+            for dx,dy in ((-14,-10),(14,-10),(-14,10),(14,10)):
+                pygame.draw.circle(screen,(185,205,211),(x+dx,y+dy),4,1)
+            pygame.draw.circle(screen,(235,205,103),(x,y),3)
+        else:
+            pygame.draw.rect(screen,(27,31,31),(x-17,y-10,34,20),border_radius=5)
+            for wx in (-11,-4,4,11):
+                pygame.draw.circle(screen,(91,99,96),(x+wx,y-9),3)
+                pygame.draw.circle(screen,(91,99,96),(x+wx,y+9),3)
+            pygame.draw.rect(screen,color,(x-14,y-8,28,16),border_radius=4)
+            pygame.draw.rect(screen,(177,187,174),(x-7,y-6,13,12),border_radius=3)
+            pygame.draw.line(screen,(39,47,48),(x+1,y),(x+17,y-2),4)
+            if u["kind"] in ("Artillery","Rocket launcher"):
+                pygame.draw.rect(screen,(49,58,57),(x-8,y-5,17,10),border_radius=2)
+                pygame.draw.line(screen,(32,39,39),(x+3,y-2),(x+19,y-8),4)
+                if u["kind"]=="Rocket launcher":
+                    pygame.draw.line(screen,(190,180,148),(x-5,y-7),(x+12,y-12),2)
+                    pygame.draw.line(screen,(190,180,148),(x-5,y+7),(x+12,y+12),2)
+            elif u["kind"] in ("Quadruped","Recovery bot"):
+                for lx,ly in ((-9,-8),(-9,8),(9,-8),(9,8)):
+                    pygame.draw.line(screen,(35,42,43),(x+lx,y+ly),(x+lx+(4 if lx>0 else -4),y+ly+5),3)
+        pygame.draw.rect(screen,(15,20,24),(base_x-15,base_y+13,30,4))
+        pygame.draw.rect(screen,(111,214,135) if u["hp"]>u["max_hp"]*.5 else (235,183,84),(base_x-15,base_y+13,round(30*max(0,u["hp"]/u["max_hp"])),4))
+        if u is selected: pygame.draw.circle(screen,(255,224,100),(base_x,base_y),22,2)
     panel=pygame.Rect(MAP_W,0,PANEL_W,HEIGHT); pygame.draw.rect(screen,(27,40,50),panel)
     draw_text("FRONTLINE: MACHINE WAR",MAP_W+16,16,(159,196,216),BIG)
     draw_text(f"TURN {turn}     SUPPLIES {supplies}",MAP_W+16,52)
@@ -329,7 +360,9 @@ def main():
                 if mode=="Attack":
                     if selected and hit and hit["side"]=="ai" and visible_enemy(hit) and distance(selected,hit)<=UNIT_TYPES[selected["kind"]]["rng"] and not selected["acted"]:
                         attack(selected,hit); check_end()
-                    else: log("No valid enemy in range.")
+                    elif selected and terrain[y][x]==BRIDGE and distance(selected,{"x":x,"y":y})<=UNIT_TYPES[selected["kind"]]["rng"] and not selected["acted"] and UNIT_TYPES[selected["kind"]]["attack"]>0:
+                        damage_bridge(x,y,selected)
+                    else: log("No valid enemy or bridge in range.")
                 elif hit and hit["side"]=="human": selected=hit
                 elif hit and hit["side"]=="ai":
                     if selected and distance(selected,hit)<=UNIT_TYPES[selected["kind"]]["rng"] and not selected["acted"]:
