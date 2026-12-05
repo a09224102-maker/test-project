@@ -253,7 +253,7 @@ def draw():
     for u in units:
         if u["hp"]<=0 or (u["side"]=="ai" and not visible_enemy(u)): continue
         cx=u["x"]*TILE+20; cy=u["y"]*TILE+20
-        faction=(77,139,91) if u["side"]=="human" else (157,91,76)
+        faction=(72,166,91) if u["side"]=="human" else (61,211,224)
         # Aim the hull toward the nearest visible opponent, giving the vehicles a battlefield-facing orientation.
         foes=[v for v in units if v["hp"]>0 and v["side"]!=u["side"] and (u["side"]=="human" or visible_enemy(v))]
         enemy=min(foes,key=lambda v:distance(u,v)) if foes else None
@@ -283,17 +283,19 @@ def draw():
         else:
             # Build a detailed top-down armored silhouette, then rotate it toward its current target.
             sprite=pygame.Surface((54,46),pygame.SRCALPHA)
-            dark=(28,34,31); metal=(92,103,88) if u["side"]=="human" else (100,91,83)
-            light=(137,147,124) if u["side"]=="human" else (151,116,101)
-            pygame.draw.rect(sprite,dark,(5,5,44,36),border_radius=8)
+            dark=(28,34,31); metal=(75,112,76) if u["side"]=="human" else (104,137,143)
+            light=(125,157,103) if u["side"]=="human" else (194,220,218)
+            pygame.draw.rect(sprite,dark,(5,5,44,36),border_radius=5)
             for tx in (11,20,29,38):
                 pygame.draw.circle(sprite,(112,119,103),(tx,8),3)
                 pygame.draw.circle(sprite,(112,119,103),(tx,38),3)
-            pygame.draw.rect(sprite,metal,(10,8,34,30),border_radius=7)
-            pygame.draw.rect(sprite,light,(15,12,24,22),border_radius=5)
-            pygame.draw.line(sprite,(45,53,46),(27,22),(51,22),5)
+            pygame.draw.rect(sprite,metal,(10,8,34,30),border_radius=4)
+            pygame.draw.rect(sprite,light,(15,12,24,22),border_radius=3)
+            pygame.draw.polygon(sprite,light,[(11,12),(18,8),(39,8),(47,16),(47,28),(39,36),(18,36),(11,30)])
             pygame.draw.circle(sprite,(49,57,48),(27,22),8)
-            pygame.draw.circle(sprite,(164,167,143),(27,22),5)
+            pygame.draw.circle(sprite,(67,218,229) if u["side"]=="ai" else (150,181,112),(27,22),5)
+            pygame.draw.line(sprite,(38,47,43),(30,22),(53,22),4)
+            pygame.draw.line(sprite,(183,194,179),(30,20),(49,20),1)
             if u["kind"]=="Carrier":
                 pygame.draw.rect(sprite,(55,66,57),(13,11,28,24),border_radius=5)
                 for wy in (15,21,27,33):
